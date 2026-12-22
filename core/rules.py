@@ -1,3 +1,4 @@
+from core.odds import chance_within, combine, get_odds_config, get_safe_lines, with_refund
 from core.priority import get_sorted_priority, compute_floors
 
 
@@ -32,7 +33,8 @@ def compute_affordability(state):
 
     data     = compute_dashboard(state)
     total_sp = data["total_passes"]
-    luck     = state.get("luck", {})
+    odds     = get_odds_config(state)
+    safe_at  = get_safe_lines(state)
     pity     = state.get("pity", {})
 
     global_char_pity      = pity.get("char", {}).get("count",      0)
@@ -44,6 +46,19 @@ def compute_affordability(state):
 
     pool_high = total_sp
     pool_low  = total_sp
+
+    # Odds track every pending item in priority order. Each row's chance is for
+    # that item AND everything above it, since they share the same pool.
+    running_table  = [1.0]
+    checkpoints    = data["checkpoints"]
+    resolved_spent = _resolved_spent(sorted_priority)
+
+    def row_odds(item_table):
+        nonlocal running_table
+        running_table = combine(running_table, item_table)
+        return [chance_within(running_table,
+                              with_refund(sp - resolved_spent, odds["starlight_refund"]))
+                for _, sp in checkpoints]
 
     char_results = []
     lc_results   = []
@@ -76,7 +91,7 @@ def compute_affordability(state):
         else:
             lp, lg = 0, False
 
-        floors = compute_floors(luck, cp, cg, lp, lg,
+        floors = compute_floors(odds, cp, cg, lp, lg,
                                  target_eidolon=eidolon, target_superimposition=si)
 
         # -------------------------
@@ -105,7 +120,8 @@ def compute_affordability(state):
                 name, _combined(sh, sl),
                 floors["char_high"], floors["char_low"],
                 pool_high, pool_low,
-                status_high=sh, status_low=sl
+                status_high=sh, status_low=sl,
+                odds=row_odds(floors["char_table"])
             ))
             pool_high -= floors["char_high"]
             pool_low  -= floors["char_low"]
@@ -146,13 +162,15 @@ def compute_affordability(state):
                 name, _combined(sh, sl),
                 floors["lc_high"], floors["lc_low"],
                 pool_high, pool_low,
-                status_high=sh, status_low=sl
+                status_high=sh, status_low=sl,
+                odds=row_odds(floors["lc_table"])
             ))
             pool_high -= floors["lc_high"]
             pool_low  -= floors["lc_low"]
 
-    all_items = char_results + lc_results
-    statuses  = [r["status"] for r in all_items if r["status"] not in ("SKIPPED", "RESOLVED")]
+    statuses  = [odds_status(r["odds"][-1], safe_at[kind]) if r["odds"] else r["status"]
+                 for kind, rows in (("char", char_results), ("lc", lc_results))
+                 for r in rows if r["status"] not in ("SKIPPED", "RESOLVED")]
 
     if not statuses or all(s == "SAFE" for s in statuses):
         risk = "CONTROLLED"
@@ -168,7 +186,28 @@ def compute_affordability(state):
         "pool_high":    pool_high,
         "pool_low":     pool_low,
         "risk":         risk,
+        "checkpoints":  checkpoints,
+        "odds_config":  odds,
+        "safe_at":      safe_at,
     }
+
+
+def odds_status(chance, safe_at):
+    """[+] at or above the player's own win rate, [/] down to a coin flip, [-] below."""
+    if chance >= safe_at: return "SAFE"
+    if chance >= 50:      return "CONDITIONAL"
+    return "BLOCKED"
+
+
+def _resolved_spent(sorted_priority):
+    total = 0
+    for _, entry in sorted_priority:
+        ptype = entry.get("type", "both")
+        if ptype != "lc" and entry.get("char_result") in ("won", "lost"):
+            total += entry.get("char_spent") or 0
+        if ptype != "char" and entry.get("lc_result") in ("won", "lost"):
+            total += entry.get("lc_spent") or 0
+    return total
 
 
 def _afford_status(ph, pl, ch, cl):
@@ -181,7 +220,7 @@ def _combined(sh, sl):
 
 def _make_result(name, status, cost_high, cost_low, pool_high, pool_low,
                  status_high=None, status_low=None,
-                 spent=None, result=None, note=None):
+                 spent=None, result=None, note=None, odds=None):
     return {
         "name":        name,
         "status":      status,
@@ -194,4 +233,5 @@ def _make_result(name, status, cost_high, cost_low, pool_high, pool_low,
         "spent":       spent,
         "result":      result,
         "note":        note,
+        "odds":        odds,
     }

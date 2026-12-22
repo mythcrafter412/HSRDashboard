@@ -1,8 +1,18 @@
 from core.dashboard import compute_dashboard
+from core.odds import get_odds_config
 from core.priority import get_sorted_priority, compute_floors
-from core.rules import compute_affordability, fmt
+from core.rules import compute_affordability, fmt, odds_status
 from core.utils import display, display_list
 from rendering.registry import register_view
+
+
+def _pct(chance):
+    """Keep near-certain and near-zero odds from reading as 100% or 0%."""
+    if 0 < chance < 1:
+        return "<1%"
+    if 99 < chance < 99.95:
+        return ">99%"
+    return f"{chance:.0f}%"
 
 
 def render_dashboard(state):
@@ -10,6 +20,7 @@ def render_dashboard(state):
     data   = compute_dashboard(state)
     afford = compute_affordability(state)
     luck   = state.get("luck", {})
+    odds   = get_odds_config(state)
     pity   = state.get("pity", {})
     fv     = state.get("future_versions", {})
 
@@ -43,7 +54,7 @@ def render_dashboard(state):
     # -------------------------
     # LUCK
     # -------------------------
-    lines.append("// Luck")
+    lines.append("// Luck  (your win rates set the safe line in Odds)")
     lines.append(f"Char avg pulls : {luck.get('avg_pulls_char', 62)}")
     lines.append(f"Char win rate  : {luck.get('win_rate', 55)}%")
     lines.append(f"Char streak    : {luck.get('char_streak', 0)}")
@@ -114,12 +125,12 @@ def render_dashboard(state):
             si      = entry.get("target_superimposition", 1)
 
             if result not in ("won", "lost", "skip") and first_pending:
-                floors = compute_floors(luck, global_cp, global_cg, global_lp, global_lg,
+                floors = compute_floors(odds, global_cp, global_cg, global_lp, global_lg,
                                          target_eidolon=eidolon, target_superimposition=si)
                 pity_str = f"pity: {global_cp}/90  {global_cg and 'GUARANTEED' or 'fresh'}"
                 first_pending = False
             else:
-                floors = compute_floors(luck, target_eidolon=eidolon, target_superimposition=si)
+                floors = compute_floors(odds, target_eidolon=eidolon, target_superimposition=si)
                 pity_str = "pity: 0/90  fresh"
 
             if result in ("won", "lost"):
@@ -162,12 +173,12 @@ def render_dashboard(state):
             si     = entry.get("target_superimposition", 1)
 
             if result not in ("won", "lost", "skip") and first_pending:
-                floors = compute_floors(luck, global_cp, global_cg, global_lp, global_lg,
+                floors = compute_floors(odds, global_cp, global_cg, global_lp, global_lg,
                                          target_superimposition=si)
                 pity_str = f"pity: {global_lp}/80  {global_lg and 'GUARANTEED' or 'fresh'}"
                 first_pending = False
             else:
-                floors = compute_floors(luck, target_superimposition=si)
+                floors = compute_floors(odds, target_superimposition=si)
                 pity_str = "pity: 0/80  fresh"
 
             lc_label = display(name) + " LC"
@@ -232,6 +243,37 @@ def render_dashboard(state):
 
     lines.append("-" * 44)
     lines.append(f"  {'Remaining pool':<22}  {afford['pool_high']:>10} SP  {afford['pool_low']:>10} SP")
+    lines.append("")
+
+    # -------------------------
+    # ODDS  (Fribbels method)
+    # -------------------------
+    checkpoints = afford["checkpoints"]
+    safe_at     = afford["safe_at"]
+    width       = 29 + 9 * len(checkpoints)
+
+    lines.append("// Odds  (each row includes everything above it)")
+    lines.append(f"\\\\  50/50: {odds['char_win_rate']:g}%  LC: {odds['lc_win_rate']:g}%  "
+                 f"Starlight: +{odds['starlight_refund']:g}%")
+    lines.append(f"\\\\  [+] safe = at or above your win rate  "
+                 f"(char {safe_at['char']:g}%, LC {safe_at['lc']:g}%)")
+    lines.append("-" * width)
+    lines.append(f"  {'By end of':<27}" + "".join(f"{label:>9}" for label, _ in checkpoints))
+    lines.append(f"  {'SP available':<27}" + "".join(f"{sp:>9}" for _, sp in checkpoints))
+    lines.append("-" * width)
+
+    any_odds = False
+    for name, entry in sorted_priority:
+        for row, suffix, kind in ((char_rows.get(name), " (char)", "char"),
+                                  (lc_rows.get(name),   " LC",     "lc")):
+            if not row or not row["odds"]:
+                continue
+            any_odds = True
+            cells = "".join(" " + fmt(odds_status(c, safe_at[kind]), f"{_pct(c):>4}") for c in row["odds"])
+            lines.append(f"  {display(name) + suffix:<27}{cells}")
+    if not any_odds:
+        lines.append("  Nothing left to pull for.")
+    lines.append("-" * width)
     lines.append("")
 
     # -------------------------

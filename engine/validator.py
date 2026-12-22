@@ -87,6 +87,20 @@ def validate(command, state):
         return True, "OK"
 
     # -------------------------
+    # ODDS
+    # -------------------------
+    if action == "set" and subdomain == "odds":
+        if payload.get("field") not in ["charrate", "lcrate", "refund"]:
+            return False, "Unknown odds field -- use: charrate lcrate refund"
+        try:
+            value = float(payload["value"])
+        except (ValueError, TypeError, KeyError):
+            return False, "Value must be numeric"
+        if not 0 <= value <= 100:
+            return False, "Value must be a percentage from 0 to 100"
+        return True, "OK"
+
+    # -------------------------
     # PITY
     # -------------------------
     if action == "set" and subdomain == "pity":

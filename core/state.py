@@ -3,6 +3,7 @@ import os
 import shutil
 
 from core.migrate import CURRENT_SCHEMA_VERSION, check_and_migrate
+from core.odds import DEFAULT_ODDS
 from core.utils import get_data_dir
 from engine.debug import trace
 
@@ -34,7 +35,8 @@ def create_initial_state():
         },
         "config": {
             "sj_per_sp":      160,
-            "debug_terminal": False
+            "debug_terminal": False,
+            "odds":           dict(DEFAULT_ODDS)
         }
     }
 

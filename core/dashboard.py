@@ -27,11 +27,16 @@ def compute_dashboard(state):
     future_sj = 0
     future_sp = 0
 
-    for fv in state.get("future_versions", {}).values():
+    # Passes available "now" (on hand + claimables), then after each version.
+    base_sj     = pulls_conv_sj + claim_converted_total_sj
+    checkpoints = [("Now", base_sj // 160)]
+
+    for version, fv in state.get("future_versions", {}).items():
         if fv.get("sj") is not None:
             future_sj += fv["sj"]
         if fv.get("sp") is not None:
             future_sp += fv["sp"]
+        checkpoints.append((version, (base_sj + future_sj + future_sp * 160) // 160))
 
     future_conv_sj = future_sj + (future_sp * 160)
 
@@ -54,5 +59,7 @@ def compute_dashboard(state):
         "future_sp": future_sp,
 
         "total_jade":   total_jade,
-        "total_passes": total_passes
+        "total_passes": total_passes,
+
+        "checkpoints": checkpoints
     }

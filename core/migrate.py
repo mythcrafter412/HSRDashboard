@@ -5,9 +5,12 @@ import os
 # migrations/00N_description.py exposing TARGET_VERSION and upgrade(state).
 # There's no migration needed to reach version 1 -- it's the baseline shape
 # as of when this system was introduced, and existing save files are already
-# compliant with it, so a missing _meta.schema_version is treated as current
-# rather than as "version 0".
-CURRENT_SCHEMA_VERSION = 1
+# compliant with it, so a missing _meta.schema_version is treated as the
+# version 1 baseline rather than as "version 0".
+CURRENT_SCHEMA_VERSION = 2
+
+# What a save file with no _meta.schema_version is assumed to be.
+BASELINE_SCHEMA_VERSION = 1
 
 MIGRATIONS_DIR = os.path.join(os.path.dirname(__file__), "..", "migrations")
 
@@ -42,7 +45,7 @@ def check_and_migrate(state):
     that were run (empty if the state was already current).
     """
     meta    = state.setdefault("_meta", {})
-    current = meta.get("schema_version", CURRENT_SCHEMA_VERSION)
+    current = meta.get("schema_version", BASELINE_SCHEMA_VERSION)
 
     if current >= CURRENT_SCHEMA_VERSION:
         meta["schema_version"] = CURRENT_SCHEMA_VERSION

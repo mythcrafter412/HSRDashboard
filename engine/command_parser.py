@@ -131,6 +131,23 @@ def parse(raw_input: str):
                 "payload":   {"field": field, "value": value}
             }
 
+        if sub == "odds":
+            if action != "set" or len(parts) != 5:
+                return None
+            field = parts[3].lower()
+            if field not in ["charrate", "lcrate", "refund"]:
+                return None
+            try:
+                value = float(parts[4].rstrip("%"))
+            except ValueError:
+                return None
+            return {
+                "action":    "set",
+                "domain":    "dashboard",
+                "subdomain": "odds",
+                "payload":   {"field": field, "value": value}
+            }
+
         if sub == "pity":
             if action != "set" or len(parts) < 4:
                 return None

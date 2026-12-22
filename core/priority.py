@@ -1,3 +1,5 @@
+from core.odds import average_cost, copies_table
+
 CHAR_HARD_PITY = 90
 LC_HARD_PITY   = 80
 
@@ -249,18 +251,18 @@ def record_lc_result(state, result, spent, lost_to=None, name=None):
 # FLOOR CALCULATIONS
 # -----------------------------
 
-def compute_floors(luck, char_pity=0, char_guaranteed=False,
+def compute_floors(odds, char_pity=0, char_guaranteed=False,
                    lc_pity=0, lc_guaranteed=False,
                    target_eidolon=0, target_superimposition=1):
     """
-    Returns high-floor and low-floor SP cost for char and LC,
-    scaled by target Eidolon (copies = E+1) and Superimposition (copies = S).
-    """
+    Returns high-floor (worst case) and low-floor (average) SP cost for char
+    and LC, scaled by target Eidolon (copies = E+1) and Superimposition
+    (copies = S). `odds` is the settings dict from core.odds.get_odds_config.
 
-    avg_char = luck.get("avg_pulls_char", 62)
-    avg_lc   = luck.get("avg_pulls_lc",   50)
-    wr       = luck.get("win_rate",       55) / 100.0
-    lc_wr    = luck.get("lc_win_rate",    75) / 100.0
+    The low floor comes from the real pull rates, not the luck stats -- a
+    personal win rate from a handful of 50/50s is too small a sample to
+    predict with. Also returns the full cost tables behind those averages.
+    """
 
     char_copies = target_eidolon + 1        # E0=1 copy ... E6=7 copies
     lc_copies   = max(1, target_superimposition)  # S1=1 copy ... S5=5 copies
@@ -277,28 +279,14 @@ def compute_floors(luck, char_pity=0, char_guaranteed=False,
     lc_high   = lc_high_first   + (lc_copies   - 1) * (LC_HARD_PITY * 2)
 
     # LOW FLOOR
-    pf_char = char_remaining / CHAR_HARD_PITY
-    pf_lc   = lc_remaining   / LC_HARD_PITY
-
-    eff_char = max(1, round(avg_char * pf_char))
-    eff_lc   = max(1, round(avg_lc   * pf_lc))
-
-    if char_guaranteed:
-        char_low_first = eff_char
-    else:
-        char_low_first = round(wr * eff_char + (1 - wr) * 2 * eff_char)
-
-    if lc_guaranteed:
-        lc_low_first = eff_lc
-    else:
-        lc_low_first = round(lc_wr * eff_lc + (1 - lc_wr) * 2 * eff_lc)
-
-    char_low = char_low_first + (char_copies - 1) * round(wr * avg_char + (1 - wr) * 2 * avg_char)
-    lc_low   = lc_low_first   + (lc_copies   - 1) * round(lc_wr * avg_lc + (1 - lc_wr) * 2 * avg_lc)
+    char_table = copies_table("char", odds["char_win_rate"], char_copies, char_pity, char_guaranteed)
+    lc_table   = copies_table("lc",   odds["lc_win_rate"],   lc_copies,   lc_pity,   lc_guaranteed)
 
     return {
-        "char_high": char_high,
-        "char_low":  char_low,
-        "lc_high":   lc_high,
-        "lc_low":    lc_low,
+        "char_high":  char_high,
+        "char_low":   round(average_cost(char_table)),
+        "lc_high":    lc_high,
+        "lc_low":     round(average_cost(lc_table)),
+        "char_table": char_table,
+        "lc_table":   lc_table,
     }
