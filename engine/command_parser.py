@@ -390,6 +390,17 @@ def parse(raw_input: str):
                     "payload":   {"name": name, "type": ptype}
                 }
 
+            # priority char set <name> version <version|now|tba|auto>
+            if sub == "char" and field == "version":
+                if len(parts) != 6:
+                    return None
+                return {
+                    "action":    "set",
+                    "domain":    "priority",
+                    "subdomain": "priority_version",
+                    "payload":   {"name": name, "version": parts[5]}
+                }
+
             # priority char set <name> eidolon <0-6>
             if sub == "char" and field == "eidolon":
                 try:

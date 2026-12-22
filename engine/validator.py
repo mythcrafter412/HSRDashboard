@@ -1,3 +1,4 @@
+from core.priority import parse_version_setting
 from engine.debug import trace
 
 
@@ -207,6 +208,14 @@ def validate(command, state):
             return False, "Missing name"
         if payload.get("type") not in ["char", "lc", "both"]:
             return False, "Type must be 'char', 'lc', or 'both'"
+        return True, "OK"
+
+    if action == "set" and subdomain == "priority_version":
+        if payload.get("name") not in state.get("priority", {}):
+            return False, f"'{payload.get('name')}' is not in the priority list"
+        if not parse_version_setting(state, payload.get("version") or "")[0]:
+            planned = " ".join(state.get("future_versions", {}))
+            return False, f"Unknown version -- use: now tba auto {planned}".rstrip()
         return True, "OK"
 
     if action == "set" and subdomain == "priority_eidolon":

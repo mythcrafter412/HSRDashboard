@@ -1,7 +1,7 @@
 from core.dashboard import compute_dashboard
 from core.odds import get_odds_config
-from core.priority import get_sorted_priority, compute_floors
-from core.rules import compute_affordability, fmt, odds_status
+from core.priority import get_sorted_priority
+from core.rules import compute_affordability, fmt
 from core.utils import display, display_list
 from rendering.registry import register_view
 
@@ -54,7 +54,7 @@ def render_dashboard(state):
     # -------------------------
     # LUCK
     # -------------------------
-    lines.append("// Luck  (your win rates set the safe line in Odds)")
+    lines.append("// Luck  (your win rates set the safe line in Affordability)")
     lines.append(f"Char avg pulls : {luck.get('avg_pulls_char', 62)}")
     lines.append(f"Char win rate  : {luck.get('win_rate', 55)}%")
     lines.append(f"Char streak    : {luck.get('char_streak', 0)}")
@@ -115,22 +115,16 @@ def render_dashboard(state):
     else:
         total_char_high = 0
         total_char_low  = 0
-        first_pending   = True
 
         for name, entry in char_entries:
             order   = entry.get("order", "?")
             result  = entry.get("char_result")
             spent   = entry.get("char_spent")
-            eidolon = entry.get("target_eidolon", 0)
-            si      = entry.get("target_superimposition", 1)
+            floors  = afford["floors"][name]
 
-            if result not in ("won", "lost", "skip") and first_pending:
-                floors = compute_floors(odds, global_cp, global_cg, global_lp, global_lg,
-                                         target_eidolon=eidolon, target_superimposition=si)
+            if name == afford["pity_holder"]["char"]:
                 pity_str = f"pity: {global_cp}/90  {global_cg and 'GUARANTEED' or 'fresh'}"
-                first_pending = False
             else:
-                floors = compute_floors(odds, target_eidolon=eidolon, target_superimposition=si)
                 pity_str = "pity: 0/90  fresh"
 
             if result in ("won", "lost"):
@@ -163,22 +157,17 @@ def render_dashboard(state):
     else:
         total_lc_high = 0
         total_lc_low  = 0
-        first_pending = True
 
         for name, entry in lc_entries:
             order  = entry.get("order", "?")
             result = entry.get("lc_result")
             spent  = entry.get("lc_spent")
             char_r = entry.get("char_result")
-            si     = entry.get("target_superimposition", 1)
+            floors = afford["floors"][name]
 
-            if result not in ("won", "lost", "skip") and first_pending:
-                floors = compute_floors(odds, global_cp, global_cg, global_lp, global_lg,
-                                         target_superimposition=si)
+            if name == afford["pity_holder"]["lc"]:
                 pity_str = f"pity: {global_lp}/80  {global_lg and 'GUARANTEED' or 'fresh'}"
-                first_pending = False
             else:
-                floors = compute_floors(odds, target_superimposition=si)
                 pity_str = "pity: 0/80  fresh"
 
             lc_label = display(name) + " LC"
@@ -203,56 +192,16 @@ def render_dashboard(state):
     lines.append("")
 
     # -------------------------
-    # AFFORDABILITY
-    # -------------------------
-    lines.append("// Affordability")
-    lines.append(f"\\\\  {afford['total_sp']} SP available")
-    lines.append("-" * 44)
-    lines.append(f"  {'Item':<22}  {'High Floor':>10}  {'Low Floor':>10}")
-    lines.append("-" * 44)
-
-    char_rows = {r["name"]: r for r in afford["char_results"]}
-    lc_rows   = {r["name"]: r for r in afford["lc_results"]}
-
-    for name, entry in sorted_priority:
-
-        char_r = char_rows.get(name)
-        lc_r   = lc_rows.get(name)
-
-        def row_str(r):
-            if not r:
-                return "  --", "  --"
-            s = r["status"]
-            if s == "RESOLVED":
-                v = f"{r['spent'] or '?'} SP (done)"
-                return v, v
-            if s == "SKIPPED":
-                return "skipped", "skipped"
-            return fmt(r["status_high"], r["status_high"]), fmt(r["status_low"], r["status_low"])
-
-        if char_r:
-            h, l = row_str(char_r)
-            lines.append(f"  {display(name) + ' (char)':<22}  {h:>10}  {l:>10}")
-        if lc_r:
-            s = lc_r["status"]
-            if s in ("SKIPPED", "BLOCKED") and lc_r.get("note"):
-                lines.append(f"  {display(name) + ' LC':<22}  {fmt('BLOCKED', 'BLOCKED'):>10}  {lc_r['note']}")
-            else:
-                h, l = row_str(lc_r)
-                lines.append(f"  {display(name) + ' LC':<22}  {h:>10}  {l:>10}")
-
-    lines.append("-" * 44)
-    lines.append(f"  {'Remaining pool':<22}  {afford['pool_high']:>10} SP  {afford['pool_low']:>10} SP")
-    lines.append("")
-
-    # -------------------------
-    # ODDS  (Fribbels method)
+    # AFFORDABILITY  (Fribbels method)
     # -------------------------
     checkpoints = afford["checkpoints"]
     safe_at     = afford["safe_at"]
     width       = 29 + 9 * len(checkpoints)
 
-    lines.append("// Odds  (each row includes everything above it)")
+    def pool_row(label, values):
+        return f"  {label:<27}" + "".join(f"{v:>9}" for v in values)
+
+    lines.append("// Affordability  (odds in the version you'll pull them, after earlier pulls)")
     lines.append(f"\\\\  50/50: {odds['char_win_rate']:g}%  LC: {odds['lc_win_rate']:g}%  "
                  f"Starlight: +{odds['starlight_refund']:g}%")
     lines.append("  " + fmt("SAFE", "Safe") + "             your win rate or better  "
@@ -260,29 +209,31 @@ def render_dashboard(state):
     lines.append("  " + fmt("CONDITIONAL", "Risky") + "            50% up to your win rate")
     lines.append("  " + fmt("BLOCKED", "Don't chance it") + "  under 50%")
     lines.append("-" * width)
-    lines.append(f"  {'By end of':<27}" + "".join(f"{label:>9}" for label, _ in checkpoints))
-    lines.append(f"  {'SP available':<27}" + "".join(f"{sp:>9}" for _, sp in checkpoints))
+    lines.append(pool_row("By end of", [label for label, _ in checkpoints]))
+    lines.append(pool_row("SP available", [sp for _, sp in checkpoints]))
     lines.append("-" * width)
 
-    any_odds = False
-    for name, entry in sorted_priority:
-        for row, suffix, kind in ((char_rows.get(name), " (char)", "char"),
-                                  (lc_rows.get(name),   " LC",     "lc")):
-            if not row or not row["odds"]:
-                continue
-            any_odds = True
-            cells = "".join(" " + fmt(odds_status(c, safe_at[kind]), f"{_pct(c):>4}") for c in row["odds"])
-            lines.append(f"  {display(name) + suffix:<27}{cells}")
-    if not any_odds:
-        lines.append("  Nothing left to pull for.")
+    for row in afford["rows"]:
+        label = display(row["name"]) + (" (char)" if row["kind"] == "char" else " LC")
+        cell  = " " + fmt(row["status"], f"{_pct(row['chance']):>4}")
+        lines.append(f"  {label:<27}{' ' * (9 * row['column'])}{cell}")
+    if not afford["rows"]:
+        lines.append("  Nothing to pull for in these versions.")
+
     lines.append("-" * width)
+    lines.append(pool_row("Remaining pool (average)", afford["left_low"]))
+    lines.append(pool_row("Remaining pool (worst)",   afford["left_high"]))
+    if afford["waiting"]:
+        lines.append("")
+        lines.append(f"  No version yet, not counted: {display_list(afford['waiting'])}")
     lines.append("")
 
     # -------------------------
     # RISK STATE
     # -------------------------
     lines.append("// Risk State")
-    lines.append(fmt(afford["risk"], afford["risk"]))
+    risk_label = "NO VERSIONS SET" if afford["risk"] == "UNDATED" else afford["risk"]
+    lines.append(fmt(afford["risk"], risk_label))
     lines.append("")
 
     return "\n".join(lines)

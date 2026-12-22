@@ -22,7 +22,7 @@
         fields: charpulls  lcpulls  winrate  lcrate  charstreak  lcstreak
   e.g.  dashboard luck set charpulls 63.1
 
-// Dashboard -- Odds  (percentages used by the Odds table)
+// Dashboard -- Odds  (percentages used by the Affordability table)
   dashboard odds set charrate <0-100>     character 50/50 win rate    (default 56.25)
   dashboard odds set lcrate <0-100>       light cone 75/25 win rate   (default 78.125)
   dashboard odds set refund <0-100>       Starlight passes returned   (default 7.5)
@@ -55,6 +55,11 @@
   priority char set <name> type <char|lc|both>
   priority char set <name> order <n>
         moving to an occupied order shifts everything between old/new position
+  priority char set <name> version <version|now|tba|auto>
+        the version you'll pull them in -- odds are only shown for that version
+        auto (default) = first future version that lists them, else no version
+        tba = no version yet, e.g. waiting for a rerun
+  e.g.  priority char set Firefly version tba
   priority char set <name> eidolon <0-6>
         target Eidolon level -- determines copies needed (E0=1 copy ... E6=7 copies)
   e.g.  priority char set Nihilux eidolon 2

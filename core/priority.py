@@ -25,6 +25,7 @@ def add_priority(state, payload):
         "lc_result":              None,
         "char_spent":             None,
         "lc_spent":               None,
+        "version":                None,   # None = auto, see planned_version()
     }
 
     reorder_priority(state, name, order)
@@ -85,6 +86,52 @@ def reorder_priority(state, name, new_order):
         e["order"] = i
 
     return state
+
+
+# -----------------------------
+# PLANNED VERSION
+# -----------------------------
+
+NOW = "now"   # banner is running in the current version
+TBA = "tba"   # no known version yet
+
+
+def _same_name(a, b):
+    return a.replace("_", " ").strip().lower() == b.replace("_", " ").strip().lower()
+
+
+def planned_version(state, name):
+    """
+    The version `name` will be pulled in: "now", a future version's key, or
+    "tba". An explicit setting wins. Otherwise it is the first future version
+    that lists the character, or "tba" if none does.
+    """
+    future  = state.get("future_versions", {})
+    setting = state.get("priority", {}).get(name, {}).get("version")
+
+    if setting:
+        return setting if setting == NOW or setting in future else TBA
+
+    for version, info in future.items():
+        if any(_same_name(name, c) for c in info.get("characters") or []):
+            return version
+    return TBA
+
+
+def parse_version_setting(state, text):
+    """
+    Turn typed text into (ok, setting). Accepts now, tba, auto, or a planned
+    future version with or without the leading "v".
+    """
+    text = text.strip().lower()
+    if text in (NOW, TBA):
+        return True, text
+    if text == "auto":
+        return True, None
+    for version in state.get("future_versions", {}):
+        if version.lower().lstrip("v") == text.lstrip("v"):
+            return True, version
+    return False, None
 
 
 # -----------------------------
