@@ -26,7 +26,9 @@
   dashboard odds set charrate <0-100>     character 50/50 win rate    (default 56.25)
   dashboard odds set lcrate <0-100>       light cone 75/25 win rate   (default 78.125)
   dashboard odds set refund <0-100>       Starlight passes returned   (default 7.5)
-        [+] means the odds are at or above your own win rate for that banner
+        green  [+] safe             your own win rate for that banner, or better
+        yellow [/] risky            50% up to your win rate
+        red    [-] don't chance it  under 50%
   e.g.  dashboard odds set refund 4
 
 // Dashboard -- Pity  (shared across all limited banners)

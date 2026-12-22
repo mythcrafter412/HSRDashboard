@@ -62,7 +62,9 @@ def handle_help(state, command):
         cmd("dashboard odds set charrate <0-100>     character 50/50 win rate    (default 56.25)"),
         cmd("dashboard odds set lcrate <0-100>       light cone 75/25 win rate   (default 78.125)"),
         cmd("dashboard odds set refund <0-100>       Starlight passes returned   (default 7.5)"),
-        note("[+] means the odds are at or above your own win rate for that banner"),
+        note("green  [+] safe             your own win rate for that banner, or better"),
+        note("yellow [/] risky            50% up to your win rate"),
+        note("red    [-] don't chance it  under 50%"),
         ex("dashboard odds set refund 4"),
 
         sec("Dashboard -- Pity  (shared across all limited banners)"),

@@ -255,8 +255,10 @@ def render_dashboard(state):
     lines.append("// Odds  (each row includes everything above it)")
     lines.append(f"\\\\  50/50: {odds['char_win_rate']:g}%  LC: {odds['lc_win_rate']:g}%  "
                  f"Starlight: +{odds['starlight_refund']:g}%")
-    lines.append(f"\\\\  [+] safe = at or above your win rate  "
+    lines.append("  " + fmt("SAFE", "Safe") + "             your win rate or better  "
                  f"(char {safe_at['char']:g}%, LC {safe_at['lc']:g}%)")
+    lines.append("  " + fmt("CONDITIONAL", "Risky") + "            50% up to your win rate")
+    lines.append("  " + fmt("BLOCKED", "Don't chance it") + "  under 50%")
     lines.append("-" * width)
     lines.append(f"  {'By end of':<27}" + "".join(f"{label:>9}" for label, _ in checkpoints))
     lines.append(f"  {'SP available':<27}" + "".join(f"{sp:>9}" for _, sp in checkpoints))
