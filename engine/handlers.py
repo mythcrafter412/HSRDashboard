@@ -1,5 +1,6 @@
 from core.claimables import add_claimable, remove_claimable, set_claimable, resolve_name
-from core.priority import (add_priority, remove_priority, update_priority_field,
+from core.priority import (NOW, TBA, add_priority, parse_version_setting, planned_version,
+                            remove_priority, update_priority_field,
                             set_priority_order, record_char_result, record_lc_result)
 from core.state import save_state
 from core.utils import get_version
@@ -58,6 +59,15 @@ def handle_help(state, command):
         note("fields: charpulls  lcpulls  winrate  lcrate  charstreak  lcstreak"),
         ex("dashboard luck set charpulls 63.1"),
 
+        sec("Dashboard -- Odds  (percentages used by the Affordability table)"),
+        cmd("dashboard odds set charrate <0-100>     character 50/50 win rate    (default 56.25)"),
+        cmd("dashboard odds set lcrate <0-100>       light cone 75/25 win rate   (default 78.125)"),
+        cmd("dashboard odds set refund <0-100>       Starlight passes returned   (default 7.5)"),
+        note("green  [+] safe             your own win rate for that banner, or better"),
+        note("yellow [/] risky            50% up to your win rate"),
+        note("red    [-] don't chance it  under 50%"),
+        ex("dashboard odds set refund 4"),
+
         sec("Dashboard -- Pity  (shared across all limited banners)"),
         cmd("dashboard pity set char <count> [guaranteed|fresh]"),
         cmd("dashboard pity set lc <count> [guaranteed|fresh]"),
@@ -82,6 +92,11 @@ def handle_help(state, command):
         cmd("priority char set <name> type <char|lc|both>"),
         cmd("priority char set <name> order <n>"),
         note("moving to an occupied order shifts everything between old/new position"),
+        cmd("priority char set <name> version <version|now|tba|auto>"),
+        note("the version you'll pull them in -- odds are only shown for that version"),
+        note("auto (default) = first future version that lists them, else no version"),
+        note("tba = no version yet, e.g. waiting for a rerun"),
+        ex("priority char set Firefly version tba"),
         cmd("priority char set <name> eidolon <0-6>"),
         note("target Eidolon level -- determines copies needed (E0=1 copy ... E6=7 copies)"),
         ex("priority char set Nihilux eidolon 2"),
@@ -243,10 +258,18 @@ def handle_remove_future(state, command):
     if version not in state.get("future_versions", {}):
         print(f"[ERROR] Future version '{version}' not found")
         return
+    # A version is normally removed because it went live, so anyone planned for
+    # it is available now rather than undated.
+    moved = [name for name in state.get("priority", {}) if planned_version(state, name) == version]
     del state["future_versions"][version]
+    for name in moved:
+        update_priority_field(state, name, "version", NOW)
     save_state(state)
     trace(state, "INFO", "HANDLER", f"REMOVE_FUTURE_VERSION {{'version': '{version}'}}")
     print(f"[OK] Removed future version: {version}")
+    for name in moved:
+        print(f"     {name} is now planned for the current version")
+        print(f"     (not out yet? priority char set {name} version tba)")
 
 
 # -------------------------
@@ -273,6 +296,29 @@ def handle_set_luck(state, command):
     save_state(state)
     trace(state, "INFO", "HANDLER", f"SET_LUCK {{'field': '{field}', 'value': {value}}}")
     print(f"[OK] Luck {field} = {value}")
+
+
+# -------------------------
+# ODDS
+# -------------------------
+@register(("set", "odds"))
+def handle_set_odds(state, command):
+    payload   = command.get("payload", {})
+    field     = payload.get("field")
+    value     = payload.get("value")
+    field_map = {
+        "charrate":   "char_win_rate",
+        "lcrate":     "lc_win_rate",
+        "refund":     "starlight_refund",
+    }
+    key = field_map.get(field)
+    if not key:
+        print(f"[ERROR] Unknown odds field: {field}")
+        return
+    state.setdefault("config", {}).setdefault("odds", {})[key] = value
+    save_state(state)
+    trace(state, "INFO", "HANDLER", f"SET_ODDS {{'field': '{field}', 'value': {value}}}")
+    print(f"[OK] Odds {field} = {value:g}%")
 
 
 # -------------------------
@@ -404,6 +450,18 @@ def handle_set_priority_type(state, command):
     save_state(state)
     trace(state, "INFO", "HANDLER", f"SET_PRIORITY_TYPE {{'name': '{name}', 'type': '{ptype}'}}")
     print(f"[OK] {name} type -> {ptype}")
+
+@register(("set", "priority_version"))
+def handle_set_priority_version(state, command):
+    payload    = command.get("payload", {})
+    name       = payload.get("name")
+    _, setting = parse_version_setting(state, payload.get("version"))
+    update_priority_field(state, name, "version", setting)
+    save_state(state)
+    trace(state, "INFO", "HANDLER", f"SET_PRIORITY_VERSION {{'name': '{name}', 'version': {setting!r}}}")
+    planned = planned_version(state, name)
+    label   = {NOW: "current version", TBA: "no version yet"}.get(planned, planned)
+    print(f"[OK] {name} planned for -> {label}{'  (auto)' if setting is None else ''}")
 
 @register(("set", "priority_eidolon"))
 def handle_set_priority_eidolon(state, command):

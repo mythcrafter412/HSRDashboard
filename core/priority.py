@@ -1,3 +1,5 @@
+from core.odds import average_cost, copies_table
+
 CHAR_HARD_PITY = 90
 LC_HARD_PITY   = 80
 
@@ -23,6 +25,7 @@ def add_priority(state, payload):
         "lc_result":              None,
         "char_spent":             None,
         "lc_spent":               None,
+        "version":                None,   # None = auto, see planned_version()
     }
 
     reorder_priority(state, name, order)
@@ -83,6 +86,52 @@ def reorder_priority(state, name, new_order):
         e["order"] = i
 
     return state
+
+
+# -----------------------------
+# PLANNED VERSION
+# -----------------------------
+
+NOW = "now"   # banner is running in the current version
+TBA = "tba"   # no known version yet
+
+
+def _same_name(a, b):
+    return a.replace("_", " ").strip().lower() == b.replace("_", " ").strip().lower()
+
+
+def planned_version(state, name):
+    """
+    The version `name` will be pulled in: "now", a future version's key, or
+    "tba". An explicit setting wins. Otherwise it is the first future version
+    that lists the character, or "tba" if none does.
+    """
+    future  = state.get("future_versions", {})
+    setting = state.get("priority", {}).get(name, {}).get("version")
+
+    if setting:
+        return setting if setting == NOW or setting in future else TBA
+
+    for version, info in future.items():
+        if any(_same_name(name, c) for c in info.get("characters") or []):
+            return version
+    return TBA
+
+
+def parse_version_setting(state, text):
+    """
+    Turn typed text into (ok, setting). Accepts now, tba, auto, or a planned
+    future version with or without the leading "v".
+    """
+    text = text.strip().lower()
+    if text in (NOW, TBA):
+        return True, text
+    if text == "auto":
+        return True, None
+    for version in state.get("future_versions", {}):
+        if version.lower().lstrip("v") == text.lstrip("v"):
+            return True, version
+    return False, None
 
 
 # -----------------------------
@@ -249,18 +298,18 @@ def record_lc_result(state, result, spent, lost_to=None, name=None):
 # FLOOR CALCULATIONS
 # -----------------------------
 
-def compute_floors(luck, char_pity=0, char_guaranteed=False,
+def compute_floors(odds, char_pity=0, char_guaranteed=False,
                    lc_pity=0, lc_guaranteed=False,
                    target_eidolon=0, target_superimposition=1):
     """
-    Returns high-floor and low-floor SP cost for char and LC,
-    scaled by target Eidolon (copies = E+1) and Superimposition (copies = S).
-    """
+    Returns high-floor (worst case) and low-floor (average) SP cost for char
+    and LC, scaled by target Eidolon (copies = E+1) and Superimposition
+    (copies = S). `odds` is the settings dict from core.odds.get_odds_config.
 
-    avg_char = luck.get("avg_pulls_char", 62)
-    avg_lc   = luck.get("avg_pulls_lc",   50)
-    wr       = luck.get("win_rate",       55) / 100.0
-    lc_wr    = luck.get("lc_win_rate",    75) / 100.0
+    The low floor comes from the real pull rates, not the luck stats -- a
+    personal win rate from a handful of 50/50s is too small a sample to
+    predict with. Also returns the full cost tables behind those averages.
+    """
 
     char_copies = target_eidolon + 1        # E0=1 copy ... E6=7 copies
     lc_copies   = max(1, target_superimposition)  # S1=1 copy ... S5=5 copies
@@ -277,28 +326,14 @@ def compute_floors(luck, char_pity=0, char_guaranteed=False,
     lc_high   = lc_high_first   + (lc_copies   - 1) * (LC_HARD_PITY * 2)
 
     # LOW FLOOR
-    pf_char = char_remaining / CHAR_HARD_PITY
-    pf_lc   = lc_remaining   / LC_HARD_PITY
-
-    eff_char = max(1, round(avg_char * pf_char))
-    eff_lc   = max(1, round(avg_lc   * pf_lc))
-
-    if char_guaranteed:
-        char_low_first = eff_char
-    else:
-        char_low_first = round(wr * eff_char + (1 - wr) * 2 * eff_char)
-
-    if lc_guaranteed:
-        lc_low_first = eff_lc
-    else:
-        lc_low_first = round(lc_wr * eff_lc + (1 - lc_wr) * 2 * eff_lc)
-
-    char_low = char_low_first + (char_copies - 1) * round(wr * avg_char + (1 - wr) * 2 * avg_char)
-    lc_low   = lc_low_first   + (lc_copies   - 1) * round(lc_wr * avg_lc + (1 - lc_wr) * 2 * avg_lc)
+    char_table = copies_table("char", odds["char_win_rate"], char_copies, char_pity, char_guaranteed)
+    lc_table   = copies_table("lc",   odds["lc_win_rate"],   lc_copies,   lc_pity,   lc_guaranteed)
 
     return {
-        "char_high": char_high,
-        "char_low":  char_low,
-        "lc_high":   lc_high,
-        "lc_low":    lc_low,
+        "char_high":  char_high,
+        "char_low":   round(average_cost(char_table)),
+        "lc_high":    lc_high,
+        "lc_low":     round(average_cost(lc_table)),
+        "char_table": char_table,
+        "lc_table":   lc_table,
     }

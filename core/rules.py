@@ -1,4 +1,5 @@
-from core.priority import get_sorted_priority, compute_floors
+from core.odds import chance_within, combine, get_odds_config, get_safe_lines, with_refund
+from core.priority import NOW, compute_floors, get_sorted_priority, planned_version
 
 
 GREEN  = "\033[92m"
@@ -17,6 +18,7 @@ _STATUS_MAP = {
     "RESOLVED":    (GREEN,  "[+]"),
     "SKIPPED":     (DIM,    "[ ]"),
     "PENDING":     (DIM,    "[ ]"),
+    "UNDATED":     (DIM,    "[ ]"),
     "WARNING":     (RED,    "[!]"),
 }
 
@@ -27,171 +29,117 @@ def fmt(status_key, label=None):
 
 
 def compute_affordability(state):
-
+    """
+    Work through the plan in the order the banners run, paying for each pull
+    from the same pool. A character is only costed in the version they are
+    available in; anyone without a version yet is listed but not costed.
+    """
     from core.dashboard import compute_dashboard
 
-    data     = compute_dashboard(state)
-    total_sp = data["total_passes"]
-    luck     = state.get("luck", {})
-    pity     = state.get("pity", {})
+    checkpoints = compute_dashboard(state)["checkpoints"]
+    columns     = [NOW] + [label for label, _ in checkpoints[1:]]
+    odds        = get_odds_config(state)
+    safe_at     = get_safe_lines(state)
 
-    global_char_pity      = pity.get("char", {}).get("count",      0)
-    global_char_guaranteed = pity.get("char", {}).get("guaranteed", False)
-    global_lc_pity        = pity.get("lc",   {}).get("count",      0)
-    global_lc_guaranteed  = pity.get("lc",   {}).get("guaranteed", False)
-
-    sorted_priority = get_sorted_priority(state)
-
-    pool_high = total_sp
-    pool_low  = total_sp
-
-    char_results = []
-    lc_results   = []
-    first_pending_char = True
-    first_pending_lc   = True
-
-    for name, entry in sorted_priority:
-
-        char_result = entry.get("char_result")
-        lc_result   = entry.get("lc_result")
-        ptype       = entry.get("type", "both")
-        eidolon     = entry.get("target_eidolon", 0)
-        si          = entry.get("target_superimposition", 1)
-
-        wants_char = ptype != "lc"
-        wants_lc   = ptype != "char"
-
-        # Use global pity only for the first unresolved character
-        if wants_char and char_result not in ("won", "lost", "skip") and first_pending_char:
-            cp = global_char_pity
-            cg = global_char_guaranteed
-            first_pending_char = False
+    dated, undated = [], []
+    for name, entry in get_sorted_priority(state):
+        version = planned_version(state, name)
+        if version in columns:
+            dated.append((columns.index(version), name, entry))
         else:
-            cp, cg = 0, False
+            undated.append((None, name, entry))
+    dated.sort(key=lambda item: item[0])   # stable, so priority order holds within a version
 
-        if wants_lc and lc_result not in ("won", "lost", "skip") and first_pending_lc:
-            lp = global_lc_pity
-            lg = global_lc_guaranteed
-            first_pending_lc = False
-        else:
-            lp, lg = 0, False
+    # Current pity goes to whichever pull happens first on each banner.
+    pity        = {kind: state.get("pity", {}).get(kind, {}) for kind in ("char", "lc")}
+    pity_holder = {"char": None, "lc": None}
+    floors      = {}
+    for _, name, entry in dated + undated:
+        carried = {}
+        for kind in ("char", "lc"):
+            if pity_holder[kind] is None and _is_pending(entry, kind):
+                pity_holder[kind] = name
+                carried[kind]     = pity[kind]
+        char_p, lc_p = carried.get("char", {}), carried.get("lc", {})
+        floors[name] = compute_floors(
+            odds,
+            char_p.get("count", 0), char_p.get("guaranteed", False),
+            lc_p.get("count", 0),   lc_p.get("guaranteed", False),
+            target_eidolon=entry.get("target_eidolon", 0),
+            target_superimposition=entry.get("target_superimposition", 1))
 
-        floors = compute_floors(luck, cp, cg, lp, lg,
-                                 target_eidolon=eidolon, target_superimposition=si)
+    # Remaining pool per column: what is left once every pull up to and
+    # including that version is paid for.
+    spent     = _resolved_spent(get_sorted_priority(state))
+    left_high = [sp - spent for _, sp in checkpoints]
+    left_low  = list(left_high)
 
-        # -------------------------
-        # CHAR
-        # -------------------------
-        if not wants_char:
-            pass
-
-        elif char_result == "skip":
-            char_results.append(_make_result(name, "SKIPPED", 0, 0, 0, 0))
-
-        elif char_result in ("won", "lost"):
-            spent = entry.get("char_spent") or 0
-            pool_high -= spent
-            pool_low  -= spent
-            char_results.append(_make_result(
-                name, "RESOLVED",
-                floors["char_high"], floors["char_low"],
-                pool_high, pool_low,
-                spent=spent, result=char_result
-            ))
-
-        else:
-            sh, sl = _afford_status(pool_high, pool_low, floors["char_high"], floors["char_low"])
-            char_results.append(_make_result(
-                name, _combined(sh, sl),
-                floors["char_high"], floors["char_low"],
-                pool_high, pool_low,
-                status_high=sh, status_low=sl
-            ))
-            pool_high -= floors["char_high"]
-            pool_low  -= floors["char_low"]
-
-        # -------------------------
-        # LC
-        # -------------------------
-        if not wants_lc:
-            continue
-
-        if lc_result == "skip":
-            lc_results.append(_make_result(name, "SKIPPED", 0, 0, 0, 0))
-            continue
-
-        if lc_result in ("won", "lost"):
-            spent_lc = entry.get("lc_spent") or 0
-            pool_high -= spent_lc
-            pool_low  -= spent_lc
-            lc_results.append(_make_result(
-                name, "RESOLVED",
-                floors["lc_high"], floors["lc_low"],
-                pool_high, pool_low,
-                spent=spent_lc, result=lc_result
-            ))
-
-        else:
-            if char_result == "lost":
-                lc_results.append(_make_result(
-                    name, "BLOCKED",
-                    floors["lc_high"], floors["lc_low"],
-                    pool_high, pool_low,
-                    note="Lost char 50/50 -- skip LC"
-                ))
+    rows  = []
+    table = [1.0]
+    for column, name, entry in dated:
+        for kind in ("char", "lc"):
+            if not _is_pending(entry, kind):
                 continue
+            cost   = floors[name]
+            table  = combine(table, cost[f"{kind}_table"])
+            budget = with_refund(checkpoints[column][1] - spent, odds["starlight_refund"])
+            chance = chance_within(table, budget)
+            rows.append({"name": name, "kind": kind, "column": column, "chance": chance,
+                         "status": odds_status(chance, safe_at[kind])})
+            for i in range(column, len(checkpoints)):
+                left_high[i] -= cost[f"{kind}_high"]
+                left_low[i]  -= cost[f"{kind}_low"]
 
-            sh, sl = _afford_status(pool_high, pool_low, floors["lc_high"], floors["lc_low"])
-            lc_results.append(_make_result(
-                name, _combined(sh, sl),
-                floors["lc_high"], floors["lc_low"],
-                pool_high, pool_low,
-                status_high=sh, status_low=sl
-            ))
-            pool_high -= floors["lc_high"]
-            pool_low  -= floors["lc_low"]
+    waiting = [name for _, name, entry in undated
+               if _is_pending(entry, "char") or _is_pending(entry, "lc")]
 
-    all_items = char_results + lc_results
-    statuses  = [r["status"] for r in all_items if r["status"] not in ("SKIPPED", "RESOLVED")]
-
-    if not statuses or all(s == "SAFE" for s in statuses):
+    statuses = [row["status"] for row in rows]
+    if not statuses and waiting:
+        risk = "UNDATED"
+    elif all(s == "SAFE" for s in statuses):
         risk = "CONTROLLED"
-    elif any(s == "BLOCKED" for s in statuses):
+    elif "BLOCKED" in statuses:
         risk = "HIGH"
     else:
         risk = "ELEVATED"
 
     return {
-        "total_sp":     total_sp,
-        "char_results": char_results,
-        "lc_results":   lc_results,
-        "pool_high":    pool_high,
-        "pool_low":     pool_low,
-        "risk":         risk,
+        "checkpoints": checkpoints,
+        "rows":        rows,
+        "waiting":     waiting,
+        "left_high":   left_high,
+        "left_low":    left_low,
+        "floors":      floors,
+        "pity_holder": pity_holder,
+        "risk":        risk,
+        "odds_config": odds,
+        "safe_at":     safe_at,
     }
 
 
-def _afford_status(ph, pl, ch, cl):
-    return ("SAFE" if ph >= ch else "BLOCKED"), ("SAFE" if pl >= cl else "BLOCKED")
+def _is_pending(entry, kind):
+    """Still to be pulled: wanted, no result yet, and not an LC whose character was lost."""
+    other = "lc" if kind == "char" else "char"
+    if entry.get("type", "both") == other:
+        return False
+    if entry.get(f"{kind}_result") in ("won", "lost", "skip"):
+        return False
+    return not (kind == "lc" and entry.get("char_result") == "lost")
 
-def _combined(sh, sl):
-    if sh == "SAFE":    return "SAFE"
-    if sl == "SAFE":    return "CONDITIONAL"
+
+def odds_status(chance, safe_at):
+    """[+] at or above the player's own win rate, [/] down to a coin flip, [-] below."""
+    if chance >= safe_at: return "SAFE"
+    if chance >= 50:      return "CONDITIONAL"
     return "BLOCKED"
 
-def _make_result(name, status, cost_high, cost_low, pool_high, pool_low,
-                 status_high=None, status_low=None,
-                 spent=None, result=None, note=None):
-    return {
-        "name":        name,
-        "status":      status,
-        "status_high": status_high or status,
-        "status_low":  status_low  or status,
-        "cost_high":   cost_high,
-        "cost_low":    cost_low,
-        "pool_high":   pool_high,
-        "pool_low":    pool_low,
-        "spent":       spent,
-        "result":      result,
-        "note":        note,
-    }
+
+def _resolved_spent(sorted_priority):
+    total = 0
+    for _, entry in sorted_priority:
+        ptype = entry.get("type", "both")
+        if ptype != "lc" and entry.get("char_result") in ("won", "lost"):
+            total += entry.get("char_spent") or 0
+        if ptype != "char" and entry.get("lc_result") in ("won", "lost"):
+            total += entry.get("lc_spent") or 0
+    return total

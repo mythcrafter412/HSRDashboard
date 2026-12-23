@@ -1,3 +1,4 @@
+from core.priority import parse_version_setting
 from engine.debug import trace
 
 
@@ -84,6 +85,20 @@ def validate(command, state):
             float(payload["value"])
         except (ValueError, TypeError, KeyError):
             return False, "Value must be numeric"
+        return True, "OK"
+
+    # -------------------------
+    # ODDS
+    # -------------------------
+    if action == "set" and subdomain == "odds":
+        if payload.get("field") not in ["charrate", "lcrate", "refund"]:
+            return False, "Unknown odds field -- use: charrate lcrate refund"
+        try:
+            value = float(payload["value"])
+        except (ValueError, TypeError, KeyError):
+            return False, "Value must be numeric"
+        if not 0 <= value <= 100:
+            return False, "Value must be a percentage from 0 to 100"
         return True, "OK"
 
     # -------------------------
@@ -193,6 +208,14 @@ def validate(command, state):
             return False, "Missing name"
         if payload.get("type") not in ["char", "lc", "both"]:
             return False, "Type must be 'char', 'lc', or 'both'"
+        return True, "OK"
+
+    if action == "set" and subdomain == "priority_version":
+        if payload.get("name") not in state.get("priority", {}):
+            return False, f"'{payload.get('name')}' is not in the priority list"
+        if not parse_version_setting(state, payload.get("version") or "")[0]:
+            planned = " ".join(state.get("future_versions", {}))
+            return False, f"Unknown version -- use: now tba auto {planned}".rstrip()
         return True, "OK"
 
     if action == "set" and subdomain == "priority_eidolon":
